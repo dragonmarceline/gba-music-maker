@@ -1,8 +1,9 @@
-use cpal::traits::{DeviceTrait, HostTrait};
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use gba_music_core::{
     midi_note_to_freq, Effect, Envelope, Instrument, Note, Panning, PatternCell, Song,
     SAMPLE_RATE as GBA_SAMPLE_RATE,
 };
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 
 const OUTPUT_SAMPLE_RATE: u32 = 44100;
@@ -22,6 +23,8 @@ pub struct Player {
     pub current_row: u8,
     pub current_tick: u8,
     pub channels: Vec<ChannelState>,
+    current_row_atomic: Arc<AtomicU8>,
+    current_order_atomic: Arc<AtomicU8>,
 }
 
 #[derive(Debug, Clone)]
@@ -133,6 +136,8 @@ impl Player {
             current_row: 0,
             current_tick: 0,
             channels: (0..num_channels).map(|_| ChannelState::new()).collect(),
+            current_row_atomic: Arc::new(AtomicU8::new(0)),
+            current_order_atomic: Arc::new(AtomicU8::new(0)),
         }
     }
 
@@ -202,6 +207,8 @@ impl Player {
                 }
             }
         }
+        self.current_row_atomic.store(self.current_row, Ordering::Relaxed);
+        self.current_order_atomic.store(self.current_order as u8, Ordering::Relaxed);
     }
 
     fn apply_cell(&mut self, ch_idx: usize, cell: &PatternCell) {
@@ -372,9 +379,10 @@ impl Player {
     }
 
     pub fn render_audio(&mut self, buffer: &mut [f32], num_channels: usize) {
+        let nc = num_channels.max(1);
         let samples_per_tick =
             (OUTPUT_SAMPLE_RATE as f32 * 2.5 / self.song.header.bpm as f32) as usize;
-        let ticks_per_buffer = buffer.len() / (num_channels * samples_per_tick).max(1);
+        let ticks_per_buffer = buffer.len() / (nc * samples_per_tick).max(1);
 
         for _ in 0..ticks_per_buffer.max(1) {
             self.tick();
@@ -468,48 +476,85 @@ fn evaluate_envelope(env: &Envelope, tick: u16) -> u8 {
 
 pub struct AudioEngine {
     player: Arc<Mutex<Player>>,
-    _stream: cpal::Stream,
+    current_row: Arc<AtomicU8>,
+    current_order: Arc<AtomicU8>,
+    shutdown: Arc<AtomicBool>,
+    _handle: Option<std::thread::JoinHandle<()>>,
 }
 
 impl AudioEngine {
-    pub fn new(song: Song) -> Result<Self, Box<dyn std::error::Error>> {
-        let host = cpal::default_host();
-        let device = host
-            .default_output_device()
-            .ok_or("no output device available")?;
-
-        let config = device.default_output_config()?;
-        let num_channels = config.channels() as usize;
-
+    pub fn spawn(song: Song) -> Result<Self, Box<dyn std::error::Error>> {
         let player = Arc::new(Mutex::new(Player::new(song)));
+        let current_row = player.lock().unwrap().current_row_atomic.clone();
+        let current_order = player.lock().unwrap().current_order_atomic.clone();
         let player_clone = player.clone();
+        let shutdown = Arc::new(AtomicBool::new(false));
+        let shutdown_clone = shutdown.clone();
 
-        let stream = match config.sample_format() {
-            cpal::SampleFormat::F32 => {
-                device.build_output_stream(
-                    &config.config(),
-                    move |data: &mut [f32], _: &cpal::OutputCallbackInfo| {
-                        if let Ok(mut player) = player_clone.lock() {
-                            player.render_audio(data, num_channels);
-                        }
-                    },
-                    |err| eprintln!("audio error: {}", err),
-                    None,
-                )?
+        let handle = std::thread::spawn(move || {
+            let host = cpal::default_host();
+            let device = match host.default_output_device() {
+                Some(d) => d,
+                None => { eprintln!("no audio device"); return; }
+            };
+            let config = match device.default_output_config() {
+                Ok(c) => c,
+                Err(e) => { eprintln!("audio config error: {}", e); return; }
+            };
+            let nc = (config.channels() as usize).max(1).min(2);
+
+            let player2 = player_clone.clone();
+            let stream = match config.sample_format() {
+                cpal::SampleFormat::F32 => {
+                    device.build_output_stream(
+                        &config.config(),
+                        move |data: &mut [f32], _: &cpal::OutputCallbackInfo| {
+                            if let Ok(mut p) = player2.lock() {
+                                p.render_audio(data, nc);
+                            }
+                        },
+                        |err| eprintln!("audio: {}", err),
+                        None,
+                    )
+                }
+                _ => return,
+            };
+
+            let stream = match stream {
+                Ok(s) => s,
+                Err(e) => { eprintln!("stream error: {}", e); return; }
+            };
+
+            if let Err(e) = stream.play() {
+                eprintln!("play error: {}", e);
+                return;
             }
-            _ => {
-                return Err("unsupported sample format".into());
+
+            // Keep alive until shutdown
+            while !shutdown_clone.load(Ordering::Relaxed) {
+                std::thread::sleep(std::time::Duration::from_millis(50));
             }
-        };
+        });
 
         Ok(AudioEngine {
             player,
-            _stream: stream,
+            current_row,
+            current_order,
+            shutdown,
+            _handle: Some(handle),
         })
     }
 
     pub fn player(&self) -> Arc<Mutex<Player>> {
         self.player.clone()
+    }
+
+    pub fn current_row(&self) -> u8 {
+        self.current_row.load(Ordering::Relaxed)
+    }
+
+    pub fn current_order(&self) -> u8 {
+        self.current_order.load(Ordering::Relaxed)
     }
 
     pub fn play(&self) {
@@ -554,5 +599,11 @@ impl AudioEngine {
                 }
             }
         }
+    }
+}
+
+impl Drop for AudioEngine {
+    fn drop(&mut self) {
+        self.shutdown.store(true, Ordering::Relaxed);
     }
 }

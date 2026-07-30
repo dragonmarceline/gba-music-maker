@@ -108,7 +108,7 @@ fn print_info(song: &Song) {
 }
 
 fn play_song(song: Song) -> Result<(), Box<dyn std::error::Error>> {
-    let engine = AudioEngine::new(song)?;
+    let engine = AudioEngine::spawn(song)?;
     engine.play();
 
     println!("Playing... Press Enter to stop");

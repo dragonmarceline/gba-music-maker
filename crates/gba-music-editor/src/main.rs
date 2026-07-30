@@ -1,13 +1,15 @@
 use eframe::egui;
-use gba_music_core::{
-    Effect, Note, PatternCell, Sample, Song,
-};
-use gba_music_engine::AudioEngine;
+use gba_music_core::{Effect, Note, PatternCell, Sample, Song};
+
+const CELL_W: f32 = 110.0;
+const CELL_H: f32 = 20.0;
+const HEADER_W: f32 = 40.0;
+const HEADER_H: f32 = 22.0;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1024.0, 768.0])
+            .with_inner_size([1200.0, 700.0])
             .with_title("GBA Music Tracker"),
         ..Default::default()
     };
@@ -23,9 +25,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 struct TrackerApp {
     song: Song,
-    engine: Option<AudioEngine>,
     current_pattern: usize,
-    current_row: usize,
+    selected_channel: usize,
+    selected_row: usize,
     edit_note: String,
     edit_instrument: String,
     edit_volume: String,
@@ -36,59 +38,6 @@ struct TrackerApp {
     show_sample_editor: bool,
 }
 
-impl Default for TrackerApp {
-    fn default() -> Self {
-        let mut song = Song::new(4);
-        song.add_instrument(0, "Instrument 1");
-        song.add_sample(Sample::sine("Sine", 440.0, 2048));
-        song.add_sample(Sample::square("Square", 440.0, 2048));
-        song.add_sample(Sample::sawtooth("Saw", 440.0, 2048));
-        song.add_sample(Sample::noise("Noise", 2048));
-        song.add_instrument(1, "Instrument 2");
-        song.add_instrument(2, "Instrument 3");
-        song.add_instrument(3, "Instrument 4");
-
-        let pat = song.patterns.get_mut(0).unwrap();
-        let notes = [48, 50, 52, 53, 55, 57, 59, 60];
-        for (i, &note) in notes.iter().enumerate() {
-            let row = i * 8;
-            if row < 64 {
-                pat.channels[0].rows[row] = Some(PatternCell {
-                    note: Note::On(note),
-                    instrument: 0,
-                    volume: 48,
-                    effect: Effect::None,
-                    effect_param: 0,
-                });
-                if i == 0 || i == 4 {
-                    pat.channels[2].rows[row] = Some(PatternCell {
-                        note: Note::On(note - 12),
-                        instrument: 1,
-                        volume: 32,
-                        effect: Effect::None,
-                        effect_param: 0,
-                    });
-                }
-            }
-        }
-
-        TrackerApp {
-            song,
-            engine: None,
-            current_pattern: 0,
-            current_row: 0,
-            edit_note: "C-4".into(),
-            edit_instrument: "01".into(),
-            edit_volume: "30".into(),
-            edit_effect: "00".into(),
-            edit_effect_param: "00".into(),
-            status_message: String::new(),
-            show_instrument_editor: false,
-            show_sample_editor: false,
-        }
-    }
-}
-
 impl TrackerApp {
     fn new() -> Self {
         let mut song = Song::new(4);
@@ -97,10 +46,13 @@ impl TrackerApp {
             song.add_sample(Sample::sine(&format!("Sine {}", i), 440.0 * (1.0 + i as f32 * 0.5), 2048));
             song.add_instrument(i, &format!("Instrument {}", i + 1));
         }
-
         song.add_sample(Sample::square("Square", 220.0, 2048));
         song.add_sample(Sample::sawtooth("Saw", 220.0, 2048));
         song.add_sample(Sample::noise("Noise", 2048));
+
+        for i in 4..8 {
+            song.add_instrument(i, &format!("Instrument {}", i + 1));
+        }
 
         let pat = song.patterns.get_mut(0).unwrap();
         let notes = [48, 50, 52, 53, 55, 57, 59, 60];
@@ -108,19 +60,13 @@ impl TrackerApp {
             let row = i * 8;
             if row < 64 {
                 pat.channels[0].rows[row] = Some(PatternCell {
-                    note: Note::On(note),
-                    instrument: 0,
-                    volume: 48,
-                    effect: Effect::None,
-                    effect_param: 0,
+                    note: Note::On(note), instrument: 0, volume: 48,
+                    effect: Effect::None, effect_param: 0,
                 });
                 if i == 0 || i == 4 {
                     pat.channels[2].rows[row] = Some(PatternCell {
-                        note: Note::On(note - 12),
-                        instrument: 1,
-                        volume: 32,
-                        effect: Effect::None,
-                        effect_param: 0,
+                        note: Note::On(note - 12), instrument: 1, volume: 32,
+                        effect: Effect::None, effect_param: 0,
                     });
                 }
             }
@@ -128,63 +74,23 @@ impl TrackerApp {
 
         TrackerApp {
             song,
-            engine: None,
             current_pattern: 0,
-            current_row: 0,
+            selected_channel: 0,
+            selected_row: 0,
             edit_note: "C-4".into(),
             edit_instrument: "01".into(),
             edit_volume: "30".into(),
             edit_effect: "00".into(),
             edit_effect_param: "00".into(),
-            status_message: String::new(),
+            status_message: "Ready. Click=Select  DblClick=Insert  RClick=Delete  Arrows=navigate  Enter=insert  Del=delete".into(),
             show_instrument_editor: false,
             show_sample_editor: false,
         }
     }
 
-    fn start_engine(&mut self) {
-        if self.engine.is_none() {
-            let song = self.song.clone();
-            match AudioEngine::new(song) {
-                Ok(engine) => {
-                    engine.play();
-                    self.engine = Some(engine);
-                    self.status_message = "Playing...".into();
-                }
-                Err(e) => {
-                    self.status_message = format!("Audio error: {}", e);
-                }
-            }
-        } else if let Some(ref engine) = self.engine {
-            if let Ok(mut player) = engine.player().lock() {
-                let state = player.state;
-                if state == gba_music_engine::PlayState::Playing {
-                    player.pause();
-                    self.status_message = "Paused".into();
-                } else {
-                    player.current_order = 0;
-                    player.current_row = 0;
-                    player.current_tick = 0;
-                    for ch in &mut player.channels {
-                        ch.reset();
-                    }
-                    player.state = gba_music_engine::PlayState::Playing;
-                    self.status_message = "Playing...".into();
-                }
-            }
-        }
-    }
-
-    fn stop_engine(&mut self) {
-        if let Some(ref engine) = self.engine {
-            engine.stop();
-            self.status_message = "Stopped".into();
-        }
-    }
-
     fn parse_note(s: &str) -> Option<Note> {
         let s = s.trim().to_uppercase();
-        if s == "..." || s == "OFF" {
+        if s == "..." || s == "OFF" || s.is_empty() {
             return Some(Note::Off);
         }
         if s == "===" || s == "CUT" {
@@ -199,7 +105,7 @@ impl TrackerApp {
                     if oct_str.starts_with('-') {
                         oct_str = oct_str[1..].to_string();
                         let o: i32 = oct_str.parse().ok()?;
-                        -(o)
+                        -o
                     } else {
                         oct_str.parse().ok()?
                     }
@@ -225,20 +131,11 @@ impl TrackerApp {
         let volume = Self::hex_to_u8(&self.edit_volume).unwrap_or(0).min(64);
         let effect_u8 = Self::hex_to_u8(&self.edit_effect).unwrap_or(0);
         let effect_param = Self::hex_to_u8(&self.edit_effect_param).unwrap_or(0);
-
         let effect = Effect::from_u8(effect_u8);
 
-        let cell = PatternCell {
-            note,
-            instrument,
-            volume,
-            effect,
-            effect_param,
-        };
+        let cell = PatternCell { note, instrument, volume, effect, effect_param };
 
-        if let Some(ref engine) = self.engine {
-            engine.set_cell(pattern, channel, row, Some(cell));
-        } else if let Some(pat) = self.song.patterns.get_mut(pattern) {
+        if let Some(pat) = self.song.patterns.get_mut(pattern) {
             if let Some(ch) = pat.channels.get_mut(channel) {
                 if row < ch.rows.len() {
                     ch.rows[row] = Some(cell);
@@ -248,9 +145,7 @@ impl TrackerApp {
     }
 
     fn delete_cell(&mut self, pattern: usize, channel: usize, row: usize) {
-        if let Some(ref engine) = self.engine {
-            engine.set_cell(pattern, channel, row, None);
-        } else if let Some(pat) = self.song.patterns.get_mut(pattern) {
+        if let Some(pat) = self.song.patterns.get_mut(pattern) {
             if let Some(ch) = pat.channels.get_mut(channel) {
                 if row < ch.rows.len() {
                     ch.rows[row] = None;
@@ -260,72 +155,91 @@ impl TrackerApp {
     }
 
     fn get_cell_at(&self, pattern: usize, channel: usize, row: usize) -> Option<PatternCell> {
-        self.song
-            .patterns
-            .get(pattern)
+        self.song.patterns.get(pattern)
             .and_then(|p| p.channels.get(channel))
             .and_then(|ch| ch.rows.get(row))
             .and_then(|c| *c)
+    }
+
+    fn select_cell(&mut self, channel: usize, row: usize) {
+        self.selected_channel = channel;
+        self.selected_row = row;
+        if let Some(cell) = self.get_cell_at(self.current_pattern, channel, row) {
+            self.edit_note = cell.note.name();
+            self.edit_instrument = format!("{:02X}", cell.instrument);
+            self.edit_volume = format!("{:02X}", cell.volume);
+            self.edit_effect = format!("{:01X}", cell.effect as u8);
+            self.edit_effect_param = format!("{:02X}", cell.effect_param);
+        }
+    }
+
+    fn cell_display(cell: Option<PatternCell>) -> (String, egui::Color32) {
+        match cell {
+            Some(c) => {
+                let text = format!("{} {:02X} {:02X} {:01X}{:02X}",
+                    c.note.name(), c.instrument, c.volume, c.effect as u8, c.effect_param);
+                let color = match c.effect {
+                    Effect::None => egui::Color32::from_rgb(180, 220, 180),
+                    Effect::Arpeggio => egui::Color32::from_rgb(220, 180, 180),
+                    Effect::Vibrato => egui::Color32::from_rgb(180, 180, 220),
+                    Effect::Tremolo => egui::Color32::from_rgb(220, 220, 180),
+                    _ => egui::Color32::from_rgb(200, 180, 220),
+                };
+                (text, color)
+            }
+            None => ("... .. .. 000".into(), egui::Color32::from_rgb(80, 80, 90)),
+        }
     }
 }
 
 impl eframe::App for TrackerApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        ctx.request_repaint();
-
-        // Update row tracking from engine
-        if let Some(ref engine) = self.engine {
-            if let Ok(player) = engine.player().lock() {
-                self.current_row = player.current_row as usize;
-            }
-        }
-
-        // Keyboard shortcuts
         ctx.input(|i| {
-            if i.key_pressed(egui::Key::Space) {
-                self.start_engine();
+            if i.key_pressed(egui::Key::ArrowRight) {
+                let max = self.song.header.rows_per_pattern as usize - 1;
+                self.select_cell(self.selected_channel, (self.selected_row + 1).min(max));
             }
-            if i.key_pressed(egui::Key::Escape) {
-                self.stop_engine();
+            if i.key_pressed(egui::Key::ArrowLeft) {
+                self.select_cell(self.selected_channel, self.selected_row.saturating_sub(1));
             }
             if i.key_pressed(egui::Key::ArrowDown) {
-                let max_row = self.song.header.rows_per_pattern as usize - 1;
-                self.current_row = (self.current_row + 1).min(max_row);
+                let max = self.song.header.num_channels as usize - 1;
+                self.select_cell((self.selected_channel + 1).min(max), self.selected_row);
             }
             if i.key_pressed(egui::Key::ArrowUp) {
-                self.current_row = self.current_row.saturating_sub(1);
+                self.select_cell(self.selected_channel.saturating_sub(1), self.selected_row);
+            }
+            if i.key_pressed(egui::Key::Enter) {
+                self.insert_cell(self.current_pattern, self.selected_channel, self.selected_row);
+            }
+            if i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace) {
+                self.delete_cell(self.current_pattern, self.selected_channel, self.selected_row);
             }
         });
 
-        egui::TopBottomPanel::top("toolbar").show(ctx, |ui| {
+        // ---- TOP TOOLBAR ----
+        egui::TopBottomPanel::top("toolbar").min_height(36.0).show(ctx, |ui| {
             ui.horizontal(|ui| {
-                if ui.button("▶ Play/Pause").clicked() {
-                    self.start_engine();
-                }
-                if ui.button("■ Stop").clicked() {
-                    self.stop_engine();
-                }
-
-                ui.separator();
-
                 ui.label(format!("Pattern: {}/{}", self.current_pattern, self.song.patterns.len()));
                 if ui.button("+").clicked() {
                     let idx = self.song.add_pattern();
                     self.current_pattern = idx as usize;
                 }
 
-                ui.separator();
-
                 ui.label("BPM:");
                 ui.add(egui::DragValue::new(&mut self.song.header.bpm).range(40..=300));
-
-                ui.label("Speed:");
+                ui.label("Spd:");
                 ui.add(egui::DragValue::new(&mut self.song.header.ticks_per_row).range(1..=32));
+                ui.label("Ch:");
+                ui.add(egui::DragValue::new(&mut self.song.header.num_channels).range(1..=8).update_while_editing(false));
 
                 ui.separator();
 
-                if ui.button("Inst. Editor").clicked() {
+                if ui.button("Instruments").clicked() {
                     self.show_instrument_editor = !self.show_instrument_editor;
+                }
+                if ui.button("Samples").clicked() {
+                    self.show_sample_editor = !self.show_sample_editor;
                 }
                 if ui.button("Save").clicked() {
                     if let Err(e) = self.song.save_to_file("song.gbasong") {
@@ -336,186 +250,246 @@ impl eframe::App for TrackerApp {
                 }
                 if ui.button("Load").clicked() {
                     match Song::load_from_file("song.gbasong") {
-                        Ok(song) => {
-                            self.song = song;
-                            self.current_row = 0;
-                            self.status_message = "Loaded song.gbasong".into();
-                        }
-                        Err(e) => {
-                            self.status_message = format!("Load error: {}", e);
-                        }
+                        Ok(s) => { self.song = s; self.selected_row = 0; self.status_message = "Loaded".into(); }
+                        Err(e) => { self.status_message = format!("Load error: {}", e); }
                     }
                 }
 
-                ui.separator();
-                ui.label(&self.status_message);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(egui::RichText::new(&self.status_message).color(egui::Color32::from_rgb(180, 180, 200)).small());
+                });
             });
         });
 
-        egui::SidePanel::left("pattern_nav").resizable(false).show(ctx, |ui| {
-            ui.label("Order");
-            ui.separator();
-            for (i, &pat_idx) in self.song.song_order.iter().enumerate() {
-                let selected = i == self.current_pattern;
-                let text = format!("{:02X}: {:02X}", i, pat_idx);
-                if ui.selectable_label(selected, text).clicked() {
-                    self.current_pattern = pat_idx as usize;
-                }
-            }
-        });
+        // ---- PATTERN ORDER SIDEBAR ----
+        egui::SidePanel::left("order_panel")
+            .resizable(false)
+            .default_width(80.0)
+            .show(ctx, |ui| {
+                ui.vertical_centered(|ui| { ui.heading("Order"); });
+                ui.separator();
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    for (i, &pat_idx) in self.song.song_order.iter().enumerate() {
+                        let selected = i == self.current_pattern;
+                        if ui.selectable_label(selected, format!("{:02X}: {:02X}", i, pat_idx)).clicked() {
+                            self.current_pattern = pat_idx as usize;
+                        }
+                    }
+                });
+            });
 
-        egui::TopBottomPanel::bottom("input_bar").show(ctx, |ui| {
+        // ---- BOTTOM INPUT BAR ----
+        egui::TopBottomPanel::bottom("input_bar").min_height(32.0).show(ctx, |ui| {
             ui.horizontal(|ui| {
+                ui.label(format!("Ch{} Row{:02X}:", self.selected_channel, self.selected_row));
+
                 ui.label("Note:");
-                ui.add(egui::TextEdit::singleline(&mut self.edit_note).desired_width(40.0));
+                ui.add(egui::TextEdit::singleline(&mut self.edit_note)
+                    .desired_width(45.0).font(egui::TextStyle::Monospace));
                 ui.label("Inst:");
-                ui.add(egui::TextEdit::singleline(&mut self.edit_instrument).desired_width(30.0));
+                ui.add(egui::TextEdit::singleline(&mut self.edit_instrument)
+                    .desired_width(30.0).font(egui::TextStyle::Monospace));
                 ui.label("Vol:");
-                ui.add(egui::TextEdit::singleline(&mut self.edit_volume).desired_width(30.0));
+                ui.add(egui::TextEdit::singleline(&mut self.edit_volume)
+                    .desired_width(30.0).font(egui::TextStyle::Monospace));
                 ui.label("Eff:");
-                ui.add(egui::TextEdit::singleline(&mut self.edit_effect).desired_width(30.0));
-                ui.label("Param:");
-                ui.add(egui::TextEdit::singleline(&mut self.edit_effect_param).desired_width(30.0));
+                ui.add(egui::TextEdit::singleline(&mut self.edit_effect)
+                    .desired_width(25.0).font(egui::TextStyle::Monospace));
+                ui.label("P:");
+                ui.add(egui::TextEdit::singleline(&mut self.edit_effect_param)
+                    .desired_width(25.0).font(egui::TextStyle::Monospace));
 
                 if ui.button("Insert").clicked() {
-                    self.insert_cell(self.current_pattern, 0, self.current_row);
+                    self.insert_cell(self.current_pattern, self.selected_channel, self.selected_row);
                 }
                 if ui.button("Delete").clicked() {
-                    self.delete_cell(self.current_pattern, 0, self.current_row);
+                    self.delete_cell(self.current_pattern, self.selected_channel, self.selected_row);
                 }
+                if ui.button("Clear All").clicked() {
+                    if let Some(pat) = self.song.patterns.get_mut(self.current_pattern) {
+                        for ch in &mut pat.channels {
+                            for row in &mut ch.rows { *row = None; }
+                        }
+                    }
+                    self.status_message = "Cleared pattern".into();
+                }
+
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(egui::RichText::new("Arrows=navigate  Enter=insert  Del=delete  DblClick=place")
+                        .small().color(egui::Color32::from_rgb(120, 120, 140)));
+                });
             });
         });
 
+        // ---- MAIN PATTERN GRID ----
         egui::CentralPanel::default().show(ctx, |ui| {
             let num_channels = self.song.header.num_channels as usize;
             let rows_per_pattern = self.song.header.rows_per_pattern as usize;
+            let pat_idx = self.current_pattern;
 
-            egui::ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label("Row");
-                    for ch in 0..num_channels {
-                        ui.label(format!("  Ch{}  ", ch));
+            let total_w = HEADER_W + rows_per_pattern as f32 * CELL_W;
+            let total_h = HEADER_H + num_channels as f32 * CELL_H;
+
+            egui::ScrollArea::both()
+                .auto_shrink([false; 2])
+                .show(ui, |ui| {
+                    let origin = ui.min_rect().min;
+                    let canvas = ui.painter().clone();
+                    let mut cursor = origin;
+                    cursor.y += HEADER_H;
+
+                    // Draw headers row
+                    {
+                        let mut x = origin.x + HEADER_W;
+                        for col in 0..rows_per_pattern {
+                            let is_sel = col == self.selected_row;
+                            let hr = egui::Rect::from_min_size(egui::pos2(x, origin.y), egui::vec2(CELL_W, HEADER_H));
+                            canvas.rect_filled(hr, 0.0,
+                                if is_sel { egui::Color32::from_rgb(50, 50, 70) }
+                                else if col % 16 < 8 { egui::Color32::from_rgb(35, 35, 42) }
+                                else { egui::Color32::from_rgb(42, 42, 50) });
+                            canvas.text(hr.center(), egui::Align2::CENTER_CENTER,
+                                format!("{:02X}", col), egui::FontId::monospace(11.0),
+                                if is_sel { egui::Color32::YELLOW }
+                                else { egui::Color32::from_rgb(150, 150, 160) });
+                            x += CELL_W;
+                        }
                     }
-                });
-                ui.separator();
 
-                for row in 0..rows_per_pattern {
-                    let is_current = row == self.current_row;
-                    let bg = if is_current {
-                        Some(egui::Color32::from_rgb(40, 40, 60))
-                    } else if row % 16 < 8 {
-                        Some(egui::Color32::from_rgb(30, 30, 35))
-                    } else {
-                        Some(egui::Color32::from_rgb(35, 35, 40))
-                    };
+                    canvas.line_segment(
+                        [egui::pos2(origin.x, cursor.y), egui::pos2(origin.x + total_w, cursor.y)],
+                        egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(80, 80, 90)),
+                    );
 
-                    let frame = egui::Frame::default()
-                        .fill(bg.unwrap_or(egui::Color32::BLACK))
-                        .inner_margin(egui::vec2(2.0, 0.0));
+                    // Channel rows with widget cells
+                    for ch in 0..num_channels {
+                        let row_y = cursor.y;
 
-                    frame.show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.set_height(16.0);
-                            ui.label(format!("{:02X} ", row));
+                        let lbl = egui::Rect::from_min_size(egui::pos2(origin.x, row_y), egui::vec2(HEADER_W, CELL_H));
+                        canvas.rect_filled(lbl, 0.0, egui::Color32::from_rgb(25, 25, 33));
+                        canvas.text(lbl.center(), egui::Align2::CENTER_CENTER,
+                            format!("Ch{}", ch), egui::FontId::monospace(11.0),
+                            egui::Color32::from_rgb(130, 180, 220));
 
-                            if ui.interact(
-                                egui::Rect::from_min_size(ui.cursor().min, egui::vec2(400.0, 16.0)),
-                                ui.next_auto_id(),
-                                egui::Sense::click(),
-                            ).clicked() {
-                                self.current_row = row;
-                            }
+                        for row in 0..rows_per_pattern {
+                            let cell_x = origin.x + HEADER_W + row as f32 * CELL_W;
+                            let cell_rect = egui::Rect::from_min_size(egui::pos2(cell_x, row_y), egui::vec2(CELL_W, CELL_H));
 
-                            for ch in 0..num_channels {
-                                let cell = self.get_cell_at(self.current_pattern, ch, row);
-                                let text = match cell {
-                                    Some(c) => format!(
-                                        "{} {:02X} {:02X} {:01X}{:02X}",
-                                        c.note.name(),
-                                        c.instrument,
-                                        c.volume,
-                                        c.effect as u8,
-                                        c.effect_param
-                                    ),
-                                    None => "... .. .. 000".to_string(),
-                                };
+                            let is_sel = ch == self.selected_channel && row == self.selected_row;
+                            let cell = self.get_cell_at(pat_idx, ch, row);
+                            let (cell_text, cell_color) = Self::cell_display(cell);
 
-                                let (_, resp) = ui.allocate_exact_size(
-                                    egui::vec2(130.0, 16.0),
-                                    egui::Sense::click(),
+                            let bg = if is_sel {
+                                egui::Color32::from_rgb(60, 60, 90)
+                            } else if row % 16 < 8 {
+                                egui::Color32::from_rgb(28, 28, 35)
+                            } else {
+                                egui::Color32::from_rgb(33, 33, 40)
+                            };
+                            canvas.rect_filled(cell_rect, 0.0, bg);
+
+                            let txt = if is_sel { egui::Color32::WHITE } else { cell_color };
+                            canvas.text(egui::pos2(cell_x + 4.0, row_y + CELL_H * 0.5),
+                                egui::Align2::LEFT_CENTER, &cell_text, egui::FontId::monospace(10.0), txt);
+
+                            if row > 0 && col_is_beat(row, 4) {
+                                canvas.line_segment(
+                                    [egui::pos2(cell_x, row_y), egui::pos2(cell_x, row_y + CELL_H)],
+                                    egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(50, 50, 60)),
                                 );
-                                if resp.clicked() {
-                                    // Select this channel for editing
-                                    if let Some(cell) = cell {
-                                        self.edit_note = cell.note.name();
-                                        self.edit_instrument = format!("{:02X}", cell.instrument);
-                                        self.edit_volume = format!("{:02X}", cell.volume);
-                                        self.edit_effect = format!("{:01X}", cell.effect as u8);
-                                        self.edit_effect_param = format!("{:02X}", cell.effect_param);
-                                    }
-                                    self.current_row = row;
-                                }
+                            }
 
-                                if is_current {
-                                    ui.colored_label(egui::Color32::YELLOW, &text);
-                                } else {
-                                    ui.colored_label(egui::Color32::LIGHT_GRAY, &text);
+                            let cell_id = ui.make_persistent_id(&format!("cell_{}_{}_{}", pat_idx, ch, row));
+                            let cell_resp = ui.interact(cell_rect, cell_id, egui::Sense::click_and_drag());
+
+                            if cell_resp.double_clicked() {
+                                self.insert_cell(pat_idx, ch, row);
+                                self.selected_channel = ch;
+                                self.selected_row = row;
+                                self.status_message = format!("Inserted Ch{} Row{:02X}", ch, row);
+                            } else if cell_resp.clicked() {
+                                self.select_cell(ch, row);
+                            }
+
+                            if cell_resp.clicked_by(egui::PointerButton::Secondary) {
+                                self.delete_cell(pat_idx, ch, row);
+                                self.selected_channel = ch;
+                                self.selected_row = row;
+                                self.status_message = format!("Deleted Ch{} Row{:02X}", ch, row);
+                            }
+
+                            if cell_resp.dragged() {
+                                if ch != self.selected_channel || row != self.selected_row {
+                                    self.insert_cell(pat_idx, ch, row);
+                                    self.selected_channel = ch;
+                                    self.selected_row = row;
                                 }
                             }
-                        });
-                    });
-                }
-            });
+                        }
+
+                        cursor.y += CELL_H;
+                    }
+
+                    let total_rect = egui::Rect::from_min_size(origin, egui::vec2(total_w, total_h));
+                    ui.allocate_rect(total_rect, egui::Sense::hover());
+                });
         });
 
-        // Instrument editor window
+        // ---- INSTRUMENT EDITOR ----
         if self.show_instrument_editor {
             egui::Window::new("Instrument Editor")
-                .default_size([400.0, 300.0])
+                .default_size([400.0, 350.0])
                 .show(ctx, |ui| {
-                    for (i, inst) in self.song.instruments.clone().iter().enumerate() {
-                        ui.horizontal(|ui| {
-                            ui.label(format!("{:02X}: {}", i, inst.name));
-                            ui.label(format!("Vol: {}", inst.volume));
-                            ui.label(format!("Note: {}", inst.base_note));
-                            if ui.button("Edit").clicked() {
-                                self.edit_instrument = format!("{:02X}", i);
-                            }
-                        });
+                    egui::ScrollArea::vertical().show(ui, |ui| {
+                        for (i, inst) in self.song.instruments.clone().iter().enumerate() {
+                            ui.horizontal(|ui| {
+                                ui.label(format!("{:02X}: {}", i, inst.name));
+                                ui.label(format!(" Vol:{} Sam:{}", inst.volume, inst.sample_index));
+                                if ui.button("Sel").clicked() {
+                                    self.edit_instrument = format!("{:02X}", i);
+                                }
+                            });
+                        }
+                    });
+                    ui.separator();
+                    if ui.button("Add Instrument").clicked() {
+                        let n = self.song.instruments.len();
+                        self.song.add_instrument((n % 8) as u8, &format!("Inst {}", n));
                     }
                 });
         }
 
-        // Sample editor window
+        // ---- SAMPLE EDITOR ----
         if self.show_sample_editor {
             egui::Window::new("Sample Editor")
-                .default_size([400.0, 300.0])
+                .default_size([400.0, 350.0])
                 .show(ctx, |ui| {
-                    for (i, sample) in self.song.samples.iter().enumerate() {
-                        ui.horizontal(|ui| {
-                            ui.label(format!("{:02X}: {} ({} samples)", i, sample.name, sample.data.len()));
-                        });
-                    }
-
+                    egui::ScrollArea::vertical().show(ui, |ui| {
+                        for (i, s) in self.song.samples.iter().enumerate() {
+                            ui.label(format!("{:02X}: {} | {} smp | {}Hz",
+                                i, s.name, s.data.len(), s.sample_rate));
+                        }
+                    });
                     ui.separator();
-
-                    if ui.button("Add Sine Wave").clicked() {
-                        let s = Sample::sine(&format!("Sine {}", self.song.samples.len()), 440.0, 2048);
-                        self.song.add_sample(s);
-                    }
-                    if ui.button("Add Square Wave").clicked() {
-                        let s = Sample::square(&format!("Square {}", self.song.samples.len()), 440.0, 2048);
-                        self.song.add_sample(s);
-                    }
-                    if ui.button("Add Saw Wave").clicked() {
-                        let s = Sample::sawtooth(&format!("Saw {}", self.song.samples.len()), 440.0, 2048);
-                        self.song.add_sample(s);
-                    }
-                    if ui.button("Add Noise").clicked() {
-                        let s = Sample::noise(&format!("Noise {}", self.song.samples.len()), 2048);
-                        self.song.add_sample(s);
-                    }
+                    ui.horizontal(|ui| {
+                        if ui.button("+Sine").clicked() {
+                            self.song.add_sample(Sample::sine(&format!("Sine{}", self.song.samples.len()), 440.0, 2048));
+                        }
+                        if ui.button("+Square").clicked() {
+                            self.song.add_sample(Sample::square(&format!("Sqr{}", self.song.samples.len()), 440.0, 2048));
+                        }
+                        if ui.button("+Saw").clicked() {
+                            self.song.add_sample(Sample::sawtooth(&format!("Saw{}", self.song.samples.len()), 440.0, 2048));
+                        }
+                        if ui.button("+Noise").clicked() {
+                            self.song.add_sample(Sample::noise(&format!("Noise{}", self.song.samples.len()), 2048));
+                        }
+                    });
                 });
         }
     }
+}
+
+fn col_is_beat(col: usize, every: usize) -> bool {
+    col % every == 0
 }

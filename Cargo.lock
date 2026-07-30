@@ -1322,7 +1322,6 @@ dependencies = [
  "eframe",
  "egui",
  "gba-music-core",
- "gba-music-engine",
 ]
 
 [[package]]
@@ -1331,6 +1330,16 @@ version = "0.1.0"
 dependencies = [
  "cpal",
  "gba-music-core",
+]
+
+[[package]]
+name = "gba-music-player-gui"
+version = "0.1.0"
+dependencies = [
+ "eframe",
+ "egui",
+ "gba-music-core",
+ "gba-music-engine",
 ]
 
 [[package]]

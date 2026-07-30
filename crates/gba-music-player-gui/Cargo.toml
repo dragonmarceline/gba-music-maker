@@ -1,0 +1,11 @@
+[package]
+name = "gba-music-player-gui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+gba-music-core = { path = "../gba-music-core" }
+gba-music-engine = { path = "../gba-music-engine" }
+egui = "0.31"
+eframe = "0.31"

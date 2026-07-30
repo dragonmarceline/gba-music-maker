@@ -1,0 +1,1 @@
+/Users/andromeda/gba\ music\ maker/target/debug/libgba_music_core.rlib: /Users/andromeda/gba\ music\ maker/crates/gba-music-core/src/gba_export.rs /Users/andromeda/gba\ music\ maker/crates/gba-music-core/src/lib.rs

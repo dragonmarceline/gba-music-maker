@@ -5,6 +5,7 @@ members = [
     "crates/gba-music-engine",
     "crates/gba-music-editor",
     "crates/gba-music-cli",
+    "crates/gba-music-player-gui",
 ]
 
 [workspace.package]

@@ -69,7 +69,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("Created example_song.gbasong");
 
     // Play it
-    let engine = AudioEngine::new(song)?;
+    let engine = AudioEngine::spawn(song)?;
     engine.play();
 
     println!();
