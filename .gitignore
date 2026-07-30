@@ -1,1 +1,11 @@
 .DS_Store
+
+# Build output
+target/
+dist/
+
+# Editor temp files
+*.gbasong
+
+# macOS
+*.app
