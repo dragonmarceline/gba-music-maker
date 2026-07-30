@@ -36,6 +36,7 @@ struct TrackerApp {
     status_message: String,
     show_instrument_editor: bool,
     show_sample_editor: bool,
+    current_file: Option<String>,
 }
 
 impl TrackerApp {
@@ -85,6 +86,7 @@ impl TrackerApp {
             status_message: "Ready. Click=Select  DblClick=Insert  RClick=Delete  Arrows=navigate  Enter=insert  Del=delete".into(),
             show_instrument_editor: false,
             show_sample_editor: false,
+            current_file: None,
         }
     }
 
@@ -241,17 +243,45 @@ impl eframe::App for TrackerApp {
                 if ui.button("Samples").clicked() {
                     self.show_sample_editor = !self.show_sample_editor;
                 }
+                if ui.button("Save As").clicked() {
+                    if let Some(path) = rfd::FileDialog::new()
+                        .add_filter("GBA Song", &["gbasong"])
+                        .set_file_name("song.gbasong")
+                        .save_file()
+                    {
+                        let p = path.display().to_string();
+                        match self.song.save_to_file(&p) {
+                            Ok(()) => {
+                                self.current_file = Some(p.clone());
+                                self.status_message = format!("Saved: {}", p);
+                            }
+                            Err(e) => self.status_message = format!("Save error: {}", e),
+                        }
+                    }
+                }
                 if ui.button("Save").clicked() {
-                    if let Err(e) = self.song.save_to_file("song.gbasong") {
-                        self.status_message = format!("Save error: {}", e);
-                    } else {
-                        self.status_message = "Saved to song.gbasong".into();
+                    if let Some(ref path) = self.current_file.clone() {
+                        match self.song.save_to_file(path) {
+                            Ok(()) => self.status_message = format!("Saved: {}", path),
+                            Err(e) => self.status_message = format!("Save error: {}", e),
+                        }
                     }
                 }
                 if ui.button("Load").clicked() {
-                    match Song::load_from_file("song.gbasong") {
-                        Ok(s) => { self.song = s; self.selected_row = 0; self.status_message = "Loaded".into(); }
-                        Err(e) => { self.status_message = format!("Load error: {}", e); }
+                    if let Some(path) = rfd::FileDialog::new()
+                        .add_filter("GBA Song", &["gbasong"])
+                        .pick_file()
+                    {
+                        let p = path.display().to_string();
+                        match Song::load_from_file(&p) {
+                            Ok(s) => {
+                                self.song = s;
+                                self.current_file = Some(p.clone());
+                                self.selected_row = 0;
+                                self.status_message = format!("Loaded: {}", p);
+                            }
+                            Err(e) => self.status_message = format!("Load error: {}", e),
+                        }
                     }
                 }
 

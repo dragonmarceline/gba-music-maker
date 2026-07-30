@@ -8,3 +8,4 @@ license.workspace = true
 gba-music-core = { path = "../gba-music-core" }
 egui = "0.31"
 eframe = "0.31"
+rfd = "0.15"

@@ -1,0 +1,1 @@
+/Users/andromeda/gba\ music\ maker/target/release/gba-music-player-gui: /Users/andromeda/gba\ music\ maker/crates/gba-music-core/src/gba_export.rs /Users/andromeda/gba\ music\ maker/crates/gba-music-core/src/lib.rs /Users/andromeda/gba\ music\ maker/crates/gba-music-engine/src/lib.rs /Users/andromeda/gba\ music\ maker/crates/gba-music-player-gui/src/main.rs

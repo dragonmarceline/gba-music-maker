@@ -168,10 +168,16 @@ impl eframe::App for PlayerApp {
         egui::TopBottomPanel::top("controls").min_height(40.0).show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.label("File:");
-                let resp = ui.add(egui::TextEdit::singleline(&mut self.file_path)
+                ui.add(egui::TextEdit::singleline(&mut self.file_path)
                     .desired_width(200.0).font(egui::TextStyle::Monospace));
-                if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                    self.load();
+                if ui.button("Browse").clicked() {
+                    if let Some(path) = rfd::FileDialog::new()
+                        .add_filter("GBA Song", &["gbasong"])
+                        .pick_file()
+                    {
+                        self.file_path = path.display().to_string();
+                        self.load();
+                    }
                 }
                 if ui.button("Load").clicked() {
                     self.load();
