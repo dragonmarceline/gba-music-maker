@@ -2,7 +2,8 @@
 set -euo pipefail
 
 DIST="dist/macos"
-RELEASE="target/release"
+TARGET="${CARGO_TARGET_DIR:-target}"
+RELEASE="$TARGET/release"
 BUNDLE_VERSION="0.1.0"
 BUNDLE_ID="com.gbamusic"
 

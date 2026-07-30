@@ -2,11 +2,22 @@
 set -euo pipefail
 
 DIST="dist/linux"
-RELEASE="target/release"
+TARGET="${CARGO_TARGET_DIR:-target}"
+RELEASE="$TARGET/release"
 VERSION="0.1.0"
+
+if [ -d "$TARGET/x86_64-unknown-linux-gnu/release" ]; then
+    RELEASE="$TARGET/x86_64-unknown-linux-gnu/release"
+fi
 
 rm -rf "$DIST"
 mkdir -p "$DIST"
+
+# Check if any binaries exist
+if [ ! -f "$RELEASE/gba-music-editor" ] && [ ! -f "$RELEASE/gba-music-editor.exe" ]; then
+    echo "No Linux binaries found in $RELEASE — skipping"
+    exit 0
+fi
 
 package_appimage() {
     local name="$1"
