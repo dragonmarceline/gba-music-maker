@@ -1,3 +1,30 @@
+//! # GBA Music Engine
+//!
+//! Real-time audio playback with GBA-style sound emulation.
+//!
+//! The engine synthesizes 8-bit PCM audio at 18157 Hz (native GBA rate)
+//! resampled to the system's output rate. All audio runs on a dedicated
+//! thread so the UI remains responsive.
+//!
+//! ## Usage
+//!
+//! ```no_run
+//! use gba_music_core::Song;
+//! use gba_music_engine::AudioEngine;
+//!
+//! let song = Song::load_from_file("song.gbasong").unwrap();
+//! let engine = AudioEngine::spawn(song).unwrap();
+//! engine.play();
+//!
+//! // The audio callback runs on a background thread.
+//! // Read current_row() and current_order() without locking:
+//! loop {
+//!     let row = engine.current_row();
+//!     let order = engine.current_order();
+//!     std::thread::sleep(std::time::Duration::from_millis(16));
+//! }
+//! ```
+
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use gba_music_core::{
     midi_note_to_freq, Effect, Envelope, Instrument, Note, Panning, PatternCell, Song,

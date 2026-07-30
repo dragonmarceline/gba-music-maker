@@ -1,3 +1,18 @@
+//! # GBA Music Player
+//!
+//! A GUI application for playing `.gbasong` files with a visual pattern
+//! display and a moving playhead. Audio is synthesized by the engine
+//! on a background thread.
+//!
+//! ## Usage
+//!
+//! ```sh
+//! cargo run --bin gba-music-player-gui
+//! cargo run --bin gba-music-player-gui -- song.gbasong
+//! ```
+//!
+//! Press Space to play/pause, Escape to stop.
+
 use eframe::egui;
 use gba_music_core::{PatternCell, Song};
 use gba_music_engine::AudioEngine;

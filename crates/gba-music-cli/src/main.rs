@@ -1,3 +1,17 @@
+//! # GBA Music CLI
+//!
+//! Command-line interface for creating, inspecting, playing, and exporting
+//! `.gbasong` files.
+//!
+//! ```sh
+//! gba-music-cli new song.gbasong 4        # Create a new 4-channel song
+//! gba-music-cli info song.gbasong          # Show song info
+//! gba-music-cli play song.gbasong          # Play with GBA audio emulation
+//! gba-music-cli export-wav song.gbasong out.wav  # Export to WAV
+//! gba-music-cli export-gba song.gbasong         # Export GBA binary
+//! gba-music-cli export-header song.gbasong      # Export C header for ROMs
+//! ```
+
 use gba_music_core::Song;
 use gba_music_engine::AudioEngine;
 use std::io::{self, Write};

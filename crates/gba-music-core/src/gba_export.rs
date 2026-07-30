@@ -1,3 +1,13 @@
+//! # GBA Binary Export
+//!
+//! Converts a [`Song`] into a fixed-layout binary format optimized
+//! for direct consumption by the GBA player library (`gba-player/`).
+//!
+//! The format uses absolute offsets and packed structures so the GBA CPU
+//! can parse it with minimal overhead (no variable-length decoding needed).
+//!
+//! Also provides a C header export for embedding song data directly into GBA ROMs.
+
 use crate::{Note, Panning, Song};
 
 /// Export a Song to the GBA-optimized binary format

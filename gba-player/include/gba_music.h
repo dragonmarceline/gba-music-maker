@@ -1,6 +1,39 @@
 #ifndef GBA_MUSIC_H
 #define GBA_MUSIC_H
 
+/**
+ * # GBA Music Player Library
+ *
+ * A lightweight music playback library for Game Boy Advance.
+ * Reads songs exported in the GBAS binary format and mixes them
+ * in software for output via the GBA DirectSound FIFOs.
+ *
+ * ## Integration
+ *
+ * 1. Export your song as a C header:
+ *    `gba-music-cli export-header song.gbasong song_data.h`
+ *
+ * 2. Include in your GBA project:
+ *    ```c
+ *    #include "gba_music.h"
+ *    #include "song_data.h"
+ *
+ *    gba_music_init(gba_song_data);
+ *    gba_music_play();
+ *
+ *    // In VBlank:
+ *    gba_music_tick();
+ *    int8_t mix[512 * 2];
+ *    gba_music_mix(mix, 512);
+ *    // Write mix to REG_FIFO_A / REG_FIFO_B
+ *    ```
+ *
+ * ## Hardware
+ *
+ * Uses Timer 0 for the sample rate (~32768 Hz) and DMA to feed
+ * DirectSound FIFOs A (left) and B (right).
+ */
+
 #include <stdint.h>
 
 #ifdef __cplusplus

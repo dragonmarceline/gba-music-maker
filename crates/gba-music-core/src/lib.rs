@@ -1,7 +1,35 @@
+//! # GBA Music Core
+//!
+//! Data types, binary format, and serialization for GBA tracker music.
+//!
+//! A song consists of:
+//! - A header with tempo, channel count, and timing
+//! - A song order list (sequence of pattern indices)
+//! - Pattern data (note cells arranged in rows per channel)
+//! - Instruments (mapping sample indices to playback parameters)
+//! - Samples (raw 8-bit signed PCM waveforms)
+//!
+//! ## Quick start
+//!
+//! ```no_run
+//! use gba_music_core::{Song, Sample, Note, PatternCell, Effect};
+//!
+//! let mut song = Song::new(4);
+//! song.add_sample(Sample::sine("sine", 440.0, 4096));
+//! song.add_instrument(0, "Lead");
+//!
+//! song.patterns[0].channels[0].rows[0] = Some(PatternCell {
+//!     note: Note::On(60), instrument: 0, volume: 48,
+//!     effect: Effect::None, effect_param: 0,
+//! });
+//! song.save_to_file("song.gbasong").unwrap();
+//! ```
+
 use serde::{Deserialize, Serialize};
 
 pub mod gba_export;
 
+/// GBA native sample rate in Hz.
 pub const SAMPLE_RATE: u32 = 18157;
 pub const MAX_CHANNELS: usize = 8;
 pub const MAX_PATTERNS: usize = 256;
@@ -12,6 +40,10 @@ pub const MAX_SONG_ORDER: usize = 256;
 pub const MAGIC: &[u8; 4] = b"GBAS";
 pub const VERSION: u16 = 1;
 
+/// The complete song data structure.
+///
+/// Contains all patterns, instruments, samples, and playback parameters
+/// for a GBA tracker module.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Song {
     pub header: SongHeader,
@@ -21,6 +53,7 @@ pub struct Song {
     pub samples: Vec<Sample>,
 }
 
+/// Playback timing and channel configuration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SongHeader {
     pub ticks_per_row: u8,
@@ -29,6 +62,8 @@ pub struct SongHeader {
     pub rows_per_pattern: u8,
 }
 
+/// An instrument binds a sample to playback parameters such as volume,
+/// panning, base pitch, and optional volume/pitch envelopes.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Instrument {
     pub name: String,
@@ -41,6 +76,7 @@ pub struct Instrument {
     pub pitch_envelope: Option<PitchEnvelope>,
 }
 
+/// Stereo panning.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub enum Panning {
     Center = 0,
@@ -49,6 +85,7 @@ pub enum Panning {
     Both = 3,
 }
 
+/// A volume envelope defined by a list of (tick, value) points.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Envelope {
     pub points: Vec<EnvelopePoint>,
@@ -75,16 +112,22 @@ pub struct PitchEnvelopePoint {
     pub fine: i8,
 }
 
+/// A pattern is a grid of cells: channels × rows.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Pattern {
     pub channels: Vec<Channel>,
 }
 
+/// One channel's worth of note data within a pattern.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Channel {
     pub rows: Vec<Option<PatternCell>>,
 }
 
+/// A single note event at one position in the pattern grid.
+///
+/// Contains the note pitch, instrument index, volume level,
+/// effect type, and effect parameter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PatternCell {
     pub note: Note,
@@ -94,6 +137,7 @@ pub struct PatternCell {
     pub effect_param: u8,
 }
 
+/// MIDI note (0-95) or a special event (off, cut).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Note {
     Off,
@@ -131,6 +175,7 @@ impl Note {
     }
 }
 
+/// Tracker effect type (arpeggio, vibrato, portamento, etc.).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Effect {
     None = 0,
@@ -175,6 +220,9 @@ impl Effect {
     }
 }
 
+/// An 8-bit signed PCM audio sample. GBA DirectSound uses signed 8-bit.
+///
+/// Includes optional loop points for sustained instruments.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Sample {
     pub data: Vec<i8>,

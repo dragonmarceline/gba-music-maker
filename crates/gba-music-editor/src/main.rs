@@ -1,3 +1,20 @@
+//! # GBA Music Tracker Editor
+//!
+//! A tracker-style GUI for composing GBA music. Edit patterns on a grid
+//! where time runs horizontally (left → right) and channels run vertically
+//! (top → bottom).
+//!
+//! ## Controls
+//!
+//! | Action           | Mouse              | Keyboard        |
+//! |------------------|--------------------|-----------------|
+//! | Select cell      | Left click         | Arrow keys      |
+//! | Insert note      | Double click       | Enter           |
+//! | Delete note      | Right click        | Delete/Backspace|
+//! | Paint (drag)     | Click and drag     | —               |
+//!
+//! Save your song as `.gbasong`, then play it with the player GUI or CLI.
+
 use eframe::egui;
 use gba_music_core::{Effect, Note, PatternCell, Sample, Song};
 
@@ -242,6 +259,14 @@ impl eframe::App for TrackerApp {
                 }
                 if ui.button("Samples").clicked() {
                     self.show_sample_editor = !self.show_sample_editor;
+                }
+                if ui.button("New").clicked() {
+                    self.song = Song::new(self.song.header.num_channels);
+                    self.current_file = None;
+                    self.current_pattern = 0;
+                    self.selected_row = 0;
+                    self.selected_channel = 0;
+                    self.status_message = "New blank song".into();
                 }
                 if ui.button("Save As").clicked() {
                     if let Some(path) = rfd::FileDialog::new()
